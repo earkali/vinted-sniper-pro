@@ -1,0 +1,21 @@
+name: Public Client CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify Lite CLI and Extension Manifest
+        run: |
+          python3 -m py_compile lite-cli/sniper_lite.py
+          python3 lite-cli/sniper_lite.py calc --buy 35 --sell 85
+          python3 -c "import json; m=json.load(open('chrome-extension/manifest.json')); assert m['manifest_version']==3; print('MANIFEST_OK')"

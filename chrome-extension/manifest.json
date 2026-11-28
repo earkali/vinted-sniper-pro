@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Vinted Sniper Pro — Cloud Extension",
+  "version": "8.1.0",
+  "description": "Connects your browser to Vinted Sniper Pro Cloud for instant AI item appraisal, fast checkout assist, and order syncing.",
+  "icons": {
+    "128": "icon.png"
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "cookies"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Vinted Sniper Pro"
+  },
+  "host_permissions": [
+    "http://127.0.0.1:5000/*",
+    "http://localhost:5000/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.vinted.it/*",
+        "*://*.vinted.fr/*",
+        "*://*.vinted.es/*",
+        "*://*.vinted.de/*",
+        "*://*.vinted.nl/*",
+        "*://*.vinted.com/*",
+        "*://*.vinted.be/*",
+        "*://*.vinted.pt/*",
+        "*://*.vinted.pl/*",
+        "*://*.vinted.at/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

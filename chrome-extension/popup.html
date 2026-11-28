@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        :root {
+            --bg: #000000;
+            --bg-sub: #0a0a0a;
+            --border-nav: #1f1f1f;
+            --border: #262626;
+            --border-btn: #333333;
+            --text: #ededed;
+            --muted: #a1a1a1;
+            --green: #30d158;
+            --amber: #f5a623;
+            --red: #ff453a;
+        }
+        * { box-sizing: border-box; font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+        body {
+            width: 356px;
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text);
+            letter-spacing: -0.02em;
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border-nav);
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 500;
+            font-size: 13.5px;
+        }
+        .brand-mark {
+            width: 22px; height: 22px; background: #ededed; color: #000;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-weight: 600; font-size: 12px;
+        }
+        .status-dot {
+            width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0;
+        }
+        .status-dot.offline { background: var(--red); }
+        .status-dot.warn { background: var(--amber); }
+        .pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 4px;
+            background: #111111; color: var(--text); border: 1px solid var(--border-btn);
+            max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        }
+        .body-pad { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+        .arch-box {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            padding: 12px;
+        }
+        .sec-title {
+            font-size: 10.5px; font-weight: 500; text-transform: uppercase;
+            letter-spacing: 0.04em; color: var(--muted); margin-bottom: 10px;
+            display: flex; justify-content: space-between; align-items: center;
+            font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        }
+        .item-title {
+            font-size: 13px; font-weight: 500; color: #f5f5f7; margin-bottom: 3px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .item-meta { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: 8px; }
+        .photo-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 9px; }
+        .photo-strip img {
+            width: 46px; height: 46px; object-fit: cover;
+            border: 1px solid var(--border); flex-shrink: 0;
+        }
+        .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+        .btn {
+            width: 100%; border: 1px solid var(--border-btn); border-radius: 7px;
+            padding: 8px 10px; font-size: 12px; font-weight: 500;
+            color: var(--text); background: var(--bg-sub); cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            transition: background 0.14s ease, border-color 0.14s ease;
+        }
+        .btn:hover { background: #171717; border-color: #525252; color: #ffffff; }
+        .btn:disabled { opacity: 0.5; cursor: wait; }
+        .btn-full { grid-column: 1 / -1; }
+        .btn-primary { background: #ededed; border-color: #ededed; color: #0a0a0a; }
+        .btn-primary:hover { background: #ffffff; border-color: #ffffff; color: #000000; }
+        .result-box {
+            display: none; margin-top: 9px; padding: 9px 10px; border-radius: 6px;
+            background: var(--bg-sub); border: 1px solid var(--border);
+            font-size: 11.5px; line-height: 1.5; color: #d1d1d6;
+            max-height: 140px; overflow-y: auto; white-space: pre-wrap; user-select: text;
+        }
+        .conn-feedback {
+            display: none; margin-top: 8px; padding: 8px 10px; border-radius: 6px;
+            font-size: 11.5px; line-height: 1.4; font-weight: 500;
+        }
+        .conn-feedback.ok { background: rgba(48, 209, 88, 0.08); border: 1px solid rgba(48, 209, 88, 0.35); color: #6ef08f; }
+        .conn-feedback.err { background: rgba(255, 69, 58, 0.08); border: 1px solid rgba(255, 69, 58, 0.35); color: #ff8a82; }
+        .conn-feedback.info { background: #111111; border: 1px solid #333333; color: #ededed; }
+        .stats-row {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 0;
+            margin-bottom: 10px; border-top: 1px solid var(--border); border-left: 1px solid var(--border);
+        }
+        .stat-pill {
+            background: var(--bg-sub); border-right: 1px solid var(--border);
+            border-bottom: 1px solid var(--border); padding: 8px 6px; text-align: center;
+        }
+        .stat-pill span { display: block; font-size: 10px; color: var(--muted); font-weight: 500; }
+        .stat-pill strong { font-size: 15px; font-weight: 500; color: #f5f5f7; }
+        .cfg-input {
+            width: 100%; padding: 8px 10px; border-radius: 6px; margin-bottom: 7px;
+            border: 1px solid var(--border); background: var(--bg-sub); color: var(--text); font-size: 12px; outline: none;
+        }
+        .cfg-input:focus { border-color: #666666; }
+        details summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--text); outline: none; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="brand">
+            <span class="brand-mark">V</span>
+            <span>Vinted Sniper Pro</span>
+        </div>
+        <span class="pill">
+            <span id="connDot" class="status-dot warn"></span>
+            <span id="connText">Checking...</span>
+        </span>
+    </div>
+
+    <div class="body-pad">
+        <div id="activeItemCard" class="arch-box" style="display:none;">
+            <div class="sec-title">
+                <span>Active Listing</span>
+                <span id="itemPhotoCount">0 photos</span>
+            </div>
+            <div id="itemTitle" class="item-title">Loading listing...</div>
+            <div id="itemPrice" class="item-meta">€0.00</div>
+            <div id="itemPhotoStrip" class="photo-strip"></div>
+
+            <div class="btn-grid">
+                <button id="btnInstantLock" class="btn btn-primary btn-full">Fast Checkout Lock</button>
+                <button id="btnAiAnalyze" class="btn">AI Appraisal</button>
+                <button id="btnAddInventory" class="btn">Add to Inventory</button>
+            </div>
+            <div id="itemResultBox" class="result-box"></div>
+        </div>
+
+        <div class="arch-box">
+            <div class="sec-title">
+                <span>Workspace</span>
+                <span id="modeLabel">—</span>
+            </div>
+            <div class="stats-row">
+                <div class="stat-pill"><span>Deals</span><strong id="stApproved">0</strong></div>
+                <div class="stat-pill"><span>Inventory</span><strong id="stInv">0</strong></div>
+                <div class="stat-pill"><span>Listings</span><strong id="stSelling">0</strong></div>
+            </div>
+            <div class="btn-grid">
+                <button id="btnSyncOrders" class="btn btn-full">Sync Purchased Orders</button>
+                <button id="btnSyncSold" class="btn">Sync Sales</button>
+                <button id="btnScanInbox" class="btn">AI Inbox Sync</button>
+                <button id="btnToggleLock" class="btn">Auto-Lock</button>
+                <button id="btnOpenDashboard" class="btn btn-primary">Open Dashboard</button>
+            </div>
+        </div>
+
+        <div class="arch-box">
+            <details id="cfgDetails">
+                <summary>Cloud Server &amp; API Key</summary>
+                <div style="margin-top:10px;">
+                    <input id="inpServerUrl" class="cfg-input" type="text" placeholder="https://vinted-sniper-pro.onrender.com" />
+                    <input id="inpApiToken" class="cfg-input" type="password" placeholder="Personal API Key (vsp_live_...)" />
+                    <button id="btnSaveServerCfg" class="btn btn-primary btn-full">Save &amp; Test Connection</button>
+                    <div id="connFeedback" class="conn-feedback"></div>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <script src="popup.js"></script>
+</body>
+</html>
