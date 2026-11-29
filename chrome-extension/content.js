@@ -1,4 +1,4 @@
-// Vinted Sniper Pro v6.2 - 3D Secure Turbo Oto-Kilit, Oto-İlan & Ürün Fotoğraf Senkronizasyonu
+// Vinted Sniper Pro — Cloud Extension Content Script (Fast Checkout, Order Sync & Home-IP Edge Relay)
 
 function fireReactClick(el) {
     if (!el) return;
@@ -11,36 +11,263 @@ function fireReactClick(el) {
     el.click();
 }
 
-function showLockBanner(text, bgGradient) {
+let _vsBannerHideTimer = null;
+
+function ensureBannerStyles() {
+    if (document.getElementById('vs-banner-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'vs-banner-styles';
+    style.textContent = `
+        @keyframes vsToastEnter {
+            0% { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
+            100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        @keyframes vsSpin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes vsShimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(220%); }
+        }
+        @keyframes vsPulse {
+            0%, 100% { opacity: 0.45; transform: scale(0.92); }
+            50% { opacity: 1; transform: scale(1.08); }
+        }
+        #vs-turbo-lock-banner {
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2147483647;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            max-width: min(520px, calc(100vw - 28px));
+            padding: 10px 14px 10px 13px;
+            border-radius: 10px;
+            background: rgba(10, 10, 10, 0.94);
+            color: #ededed;
+            border: 1px solid #2e2e2e;
+            box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 12.5px;
+            font-weight: 500;
+            letter-spacing: -0.02em;
+            line-height: 1.35;
+            overflow: hidden;
+            pointer-events: auto;
+            animation: vsToastEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            transition: opacity 0.22s ease, transform 0.22s ease, border-color 0.2s ease;
+        }
+        #vs-turbo-lock-banner.vs-hiding {
+            opacity: 0 !important;
+            transform: translate(-50%, -10px) scale(0.97) !important;
+            pointer-events: none;
+        }
+        #vs-turbo-lock-banner .vs-shimmer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 45%;
+            height: 1.5px;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+            animation: vsShimmer 1.6s ease-in-out infinite;
+            pointer-events: none;
+            display: none;
+        }
+        #vs-turbo-lock-banner[data-variant="loading"] .vs-shimmer {
+            display: block;
+        }
+        #vs-turbo-lock-banner[data-variant="success"] {
+            border-color: rgba(48, 209, 88, 0.42);
+        }
+        #vs-turbo-lock-banner[data-variant="error"] {
+            border-color: rgba(255, 69, 58, 0.48);
+        }
+        #vs-turbo-lock-banner[data-variant="warn"] {
+            border-color: rgba(245, 166, 35, 0.45);
+        }
+        #vs-turbo-lock-banner .vs-icon-slot {
+            width: 16px;
+            height: 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        #vs-turbo-lock-banner .vs-spinner {
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            border: 1.7px solid rgba(255, 255, 255, 0.2);
+            border-top-color: #ededed;
+            animation: vsSpin 0.72s linear infinite;
+        }
+        #vs-turbo-lock-banner .vs-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #ededed;
+            animation: vsPulse 1.8s ease-in-out infinite;
+        }
+        #vs-turbo-lock-banner .vs-tag {
+            font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            color: #888888;
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: #141414;
+            border: 1px solid #262626;
+            flex-shrink: 0;
+        }
+        #vs-turbo-lock-banner .vs-msg {
+            color: #f5f5f7;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 360px;
+        }
+        #vs-turbo-lock-banner .vs-close {
+            margin-left: 2px;
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            border: 1px solid transparent;
+            background: transparent;
+            color: #777777;
+            font-size: 14px;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+        }
+        #vs-turbo-lock-banner .vs-close:hover {
+            color: #ffffff;
+            background: #1a1a1a;
+            border-color: #333333;
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+}
+
+function hideLockBanner() {
+    if (_vsBannerHideTimer) {
+        clearTimeout(_vsBannerHideTimer);
+        _vsBannerHideTimer = null;
+    }
+    const b = document.getElementById('vs-turbo-lock-banner');
+    if (!b) return;
+    b.classList.add('vs-hiding');
+    setTimeout(() => {
+        if (b && b.parentNode) b.parentNode.removeChild(b);
+    }, 240);
+}
+
+function resolveBannerVariant(variantOrGradient) {
+    const v = String(variantOrGradient || 'info').toLowerCase();
+    if (['loading', 'success', 'error', 'warn', 'info'].includes(v)) return v;
+    if (v.includes('34c759') || v.includes('10b981') || v.includes('059669')) return 'success';
+    if (v.includes('ef4444') || v.includes('dc2626')) return 'error';
+    if (v.includes('f59e0b') || v.includes('d97706')) return 'warn';
+    if (v.includes('2aabee') || v.includes('af52de') || v.includes('8b5cf6')) return 'loading';
+    return 'info';
+}
+
+function showLockBanner(text, variantOrGradient = 'info', autoHideMs = null) {
+    ensureBannerStyles();
+    if (_vsBannerHideTimer) {
+        clearTimeout(_vsBannerHideTimer);
+        _vsBannerHideTimer = null;
+    }
+
+    const variant = resolveBannerVariant(variantOrGradient);
     let b = document.getElementById('vs-turbo-lock-banner');
     if (!b) {
         b = document.createElement('div');
         b.id = 'vs-turbo-lock-banner';
-        b.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:10px 20px;border-radius:999px;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:800;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.22);backdrop-filter:blur(12px);pointer-events:none;transition:all 0.2s;';
-        document.body.appendChild(b);
+        b.innerHTML =
+            '<div class="vs-shimmer"></div>' +
+            '<span class="vs-icon-slot"></span>' +
+            '<span class="vs-tag">VSP</span>' +
+            '<span class="vs-msg"></span>' +
+            '<button type="button" class="vs-close" title="Dismiss" aria-label="Dismiss">&times;</button>';
+        b.querySelector('.vs-close').addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideLockBanner();
+        });
+        (document.body || document.documentElement).appendChild(b);
     }
-    b.style.background = bgGradient || 'linear-gradient(135deg, #2aabee, #1d8cd8)';
-    b.innerText = text;
+
+    b.classList.remove('vs-hiding');
+    b.setAttribute('data-variant', variant);
+
+    const iconSlot = b.querySelector('.vs-icon-slot');
+    if (variant === 'loading') {
+        iconSlot.innerHTML = '<span class="vs-spinner"></span>';
+    } else if (variant === 'success') {
+        iconSlot.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#30d158" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    } else if (variant === 'error') {
+        iconSlot.innerHTML = '<span class="vs-dot" style="background:#ff453a;animation:none;"></span>';
+    } else if (variant === 'warn') {
+        iconSlot.innerHTML = '<span class="vs-dot" style="background:#f5a623;animation:none;"></span>';
+    } else {
+        iconSlot.innerHTML = '<span class="vs-dot"></span>';
+    }
+
+    const msgEl = b.querySelector('.vs-msg');
+    if (msgEl) msgEl.textContent = String(text || '');
+
+    const hideDelay = autoHideMs !== null
+        ? autoHideMs
+        : (variant === 'loading' ? 0 : (variant === 'error' ? 6000 : 4000));
+    if (hideDelay > 0) {
+        _vsBannerHideTimer = setTimeout(hideLockBanner, hideDelay);
+    }
 }
 
 // ============================================================================
-// 1. SADECE ÜRÜN FOTOĞRAFLARINI AYIKLAYICI (Profil/Avatar & Diğer İlanlar %100 Hariç!)
+// 1. PRODUCT PHOTO FILTER (Exclude user avatars & UI icons, keep all item photos)
 // ============================================================================
 function isAvatarOrJunkPhotoUrl(u) {
     if (!u || typeof u !== 'string' || !u.includes('vinted.net')) return true;
     const low = u.toLowerCase();
     const hardAvatarTokens = [
-        '/users/', '/avatars/', 'avatar', 'profile', 'member', 'logo', 'icon', 'banner', '71499217',
-        '/30x30/', '/40x40/', '/50x50/', '/60x60/', '/70x70/', '/80x80/',
-        '/100x100/', '/120x120/', '/150x150/', '/175x175/', '/200x200/', '/310x310/'
+        '/users/', '/avatars/', 'avatar', 'profile_photo', '/member/', 'logo', 'icon', 'banner', '71499217',
+        '/30x30/', '/40x40/', '/50x50/', '/60x60/', '/70x70/', '/80x80/', '/100x100/'
     ];
     if (hardAvatarTokens.some(tok => low.includes(tok))) return true;
-    // Tam boyut (/f800/), dikey ürün önizlemesi (/150x210/) veya Vinted full_size_url (/tc/<uzun_hash>/<id>.webp) ürün fotoğraflarını koru!
-    if (['/f800/', '/150x210/', '/310x430/', '/70x100/'].some(dim => low.includes(dim))) return false;
-    if (/\/tc\/[0-9a-z_]{18,}\/[0-9a-z]+\.(?:webp|jpeg|jpg|png)/i.test(low)) return false;
-    if (low.includes('/tc/')) return true;
-    if (/\/\d{4,}\.(?:jpeg|jpg|webp|png)(?:\?|$)/i.test(low)) return true;
     return false;
+}
+
+function extractBestPhotoUrl(photoObj) {
+    if (!photoObj) return '';
+    if (typeof photoObj === 'string') return photoObj.trim();
+    if (Array.isArray(photoObj)) {
+        for (const p of photoObj) {
+            const u = extractBestPhotoUrl(p);
+            if (u && !isAvatarOrJunkPhotoUrl(u)) return u;
+        }
+        return '';
+    }
+    if (typeof photoObj === 'object') {
+        const direct = photoObj.full_size_url || photoObj.high_resolution?.url || photoObj.url || '';
+        if (direct && !isAvatarOrJunkPhotoUrl(direct)) return direct;
+        if (Array.isArray(photoObj.thumbnails) && photoObj.thumbnails.length) {
+            const sorted = [...photoObj.thumbnails].sort((a, b) => (Number(b.width || 0) - Number(a.width || 0)));
+            for (const th of sorted) {
+                if (th && th.url && !isAvatarOrJunkPhotoUrl(th.url)) return th.url;
+            }
+        }
+    }
+    return '';
 }
 
 function isInsideExcludedDomNode(imgEl) {
@@ -566,14 +793,16 @@ async function resolveOrderItemPhotos(convId, txId, initialItemId, initialItemUr
                 const photoArrays = [itObj.photos, conv.item_photos, tx.item_photos, tx.photos].filter(Array.isArray);
                 for (const pArr of photoArrays) {
                     for (const p of pArr) {
-                        addCleanPhoto(p.full_size_url || p.url);
+                        addCleanPhoto(extractBestPhotoUrl(p));
                     }
                 }
+                if (itObj.photo) addCleanPhoto(extractBestPhotoUrl(itObj.photo));
+                if (conv.item_photo) addCleanPhoto(extractBestPhotoUrl(conv.item_photo));
             }
         } catch (e) {}
     }
 
-    // 2. Transaction API (/api/v2/transactions/{txId}) & Journey Summary — Ürün fotoları, alıcı adı ve gerçek kargo takip kodu!
+    // 2. Transaction API (/api/v2/transactions/{txId}) & Journey Summary — product photos, buyer login & live tracking
     const lookupTxId = txId ? String(txId).trim() : '';
     let userSide = '';
     let jsStatus = '';
@@ -596,8 +825,9 @@ async function resolveOrderItemPhotos(convId, txId, initialItemId, initialItemUr
                     if (!itemId && (itObj.id || tx.item_id)) itemId = String(itObj.id || tx.item_id || '');
                     if (!itemUrl && itObj.url) itemUrl = itObj.url;
                     for (const p of (itObj.photos || tx.item_photos || [])) {
-                        addCleanPhoto(p.full_size_url || p.url);
+                        addCleanPhoto(extractBestPhotoUrl(p));
                     }
+                    if (itObj.photo) addCleanPhoto(extractBestPhotoUrl(itObj.photo));
                 }
             } catch (e) {}
         }
@@ -669,13 +899,14 @@ async function resolveOrderItemPhotos(convId, txId, initialItemId, initialItemUr
                     itemUrl = it.url.startsWith('http') ? it.url : `${window.location.origin}${it.url}`;
                 }
                 for (const p of (it.photos || [])) {
-                    addCleanPhoto(p.full_size_url || p.url);
+                    addCleanPhoto(extractBestPhotoUrl(p));
                 }
+                if (it.photo) addCleanPhoto(extractBestPhotoUrl(it.photo));
             }
         } catch (e) {}
     }
 
-    // 5. İlan web sayfasına (/items/{itemId}) alıcı oturumuyla girip sadece ürün galerisindeki fotoğrafları çek
+    // 5. Fetch item page HTML with logged-in buyer session as fallback for full gallery photos
     if (allPhotos.length < 2 && itemUrl && itemUrl.includes('/items/')) {
         try {
             const pageRes = await fetch(itemUrl, { credentials: 'include' });
@@ -687,7 +918,7 @@ async function resolveOrderItemPhotos(convId, txId, initialItemId, initialItemUr
         } catch (e) {}
     }
 
-    if (allPhotos.length === 0 && coverPhoto) {
+    if (coverPhoto) {
         addCleanPhoto(coverPhoto);
     }
 
@@ -778,6 +1009,21 @@ async function sendOrdersToBackend(orders, msgType = 'SYNC_VINTED_ORDERS') {
     return await res.json();
 }
 
+function findDomOrderPhoto(convId) {
+    if (!convId) return '';
+    try {
+        const a = document.querySelector(`a[href*="/inbox/${convId}"]`);
+        if (!a) return '';
+        const card = a.closest('[data-testid*="order"], li, article, .cell') || a.parentElement || a;
+        const imgs = card.querySelectorAll('img[src*="vinted.net"], img[data-src*="vinted.net"]');
+        for (const im of imgs) {
+            const src = im.getAttribute('data-src') || im.currentSrc || im.src || '';
+            if (src && !isAvatarOrJunkPhotoUrl(src)) return src;
+        }
+    } catch (e) {}
+    return '';
+}
+
 async function runOrdersFullSync() {
     if (!window.location.pathname.includes('/my_orders')) return;
     if (window.__vsSyncInProgress) return;
@@ -788,9 +1034,9 @@ async function runOrdersFullSync() {
 
     showLockBanner(
         isSoldMode
-            ? 'Syncing your sold items & accounting records...'
+            ? 'Syncing sold items & accounting records...'
             : 'Syncing purchased orders, tracking & photos...',
-        'linear-gradient(135deg, #af52de, #7c3aed)'
+        'loading'
     );
     const orders = [];
 
@@ -805,7 +1051,6 @@ async function runOrdersFullSync() {
 
             for (let i = 0; i < list.length; i++) {
                 const o = list[i];
-                // Tüm durum alanlarını birleştir (status + subtitle + transaction_user_status)
                 const rawSt = [o.status, o.subtitle, o.transaction_user_status].filter(Boolean).join(' ') || 'waiting';
                 const lowSt = rawSt.toLowerCase();
                 if (['cancel', 'annull', 'annul', 'rimbors', 'rembours', 'failed', 'iptal', 'rifiut', 'refus', 'declin', 'unpaid', 'non pagat', 'abandon', 'expir', 'scadut', 'non riuscit', 'échec', 'attesa di pagamento'].some(w => lowSt.includes(w))) {
@@ -816,15 +1061,22 @@ async function runOrdersFullSync() {
                 const numPrice = typeof priceObj === 'object' ? parseFloat(priceObj.amount || 0) : parseFloat(priceObj || 0);
                 const convId = o.conversation_id || o.id || '';
                 const txId = o.transaction_id || (o.transaction && o.transaction.id) || '';
-                const coverPhoto = o.photo_url || o.photo?.full_size_url || o.photo?.url || (o.photos && o.photos[0]?.url) || '';
+                const coverPhoto =
+                    extractBestPhotoUrl(o.photo_url) ||
+                    extractBestPhotoUrl(o.photo) ||
+                    extractBestPhotoUrl(o.photos) ||
+                    extractBestPhotoUrl(o.item && o.item.photo) ||
+                    extractBestPhotoUrl(o.item && o.item.photos) ||
+                    extractBestPhotoUrl(o.transaction && o.transaction.item && o.transaction.item.photos) ||
+                    findDomOrderPhoto(convId) ||
+                    '';
 
                 showLockBanner(
-                    `Reading ${isSoldMode ? 'sales' : 'orders & tracking'} (${i + 1}/${list.length}): ${(o.title || '').slice(0, 24)}...`,
-                    'linear-gradient(135deg, #2aabee, #1d8cd8)'
+                    `Syncing ${isSoldMode ? 'sales' : 'orders'} (${i + 1}/${list.length}): ${(o.title || '').slice(0, 26)}`,
+                    'loading'
                 );
 
-                // Rate-limit önlemek için sipariş detayları arasında nazik nefes payı
-                if (i > 0) await new Promise(r => setTimeout(r, 450));
+                if (i > 0) await new Promise(r => setTimeout(r, 420));
 
                 const resolved = await resolveOrderItemPhotos(
                     convId,
@@ -834,13 +1086,16 @@ async function runOrdersFullSync() {
                     coverPhoto
                 );
 
-                // Satılanlar modundayken yanlışlıkla alıcı (buyer) siparişi gelirse %100 engelle!
                 if (isSoldMode && resolved.userSide === 'buyer') {
                     continue;
                 }
                 if (!isSoldMode && resolved.userSide === 'seller') {
                     continue;
                 }
+
+                const finalPhotos = resolved.allPhotos && resolved.allPhotos.length
+                    ? resolved.allPhotos
+                    : (coverPhoto ? [coverPhoto] : []);
 
                 orders.push({
                     conversation_id: String(convId || txId || ''),
@@ -857,8 +1112,8 @@ async function runOrdersFullSync() {
                     tracking_code: resolved.trackingCode || '',
                     tracking_url: resolved.trackingUrl || '',
                     carrier_last_event: resolved.carrierLastEvent || '',
-                    photo: resolved.allPhotos[0] || coverPhoto || '',
-                    all_photos: resolved.allPhotos
+                    photo: finalPhotos[0] || coverPhoto || '',
+                    all_photos: finalPhotos
                 });
             }
             if (list.length < 20) break;
@@ -871,21 +1126,32 @@ async function runOrdersFullSync() {
             const totalPhotos = orders.reduce((acc, x) => acc + (x.all_photos ? x.all_photos.length : 0), 0);
             showLockBanner(
                 isSoldMode
-                    ? `✅ ${orders.length} sold items synced to Accounting!`
-                    : `✅ ${orders.length} orders (${totalPhotos} photos + live tracking) synced to Inventory!`,
-                'linear-gradient(135deg, #34c759, #249e44)'
+                    ? `${orders.length} sold items synced to Accounting`
+                    : `${orders.length} orders (${totalPhotos} photos) synced to Inventory`,
+                'success',
+                4200
             );
         } catch (e) {
-            showLockBanner('Could not reach cloud server (check URL & API key in extension settings)', 'linear-gradient(135deg, #ef4444, #dc2626)');
+            showLockBanner('Could not reach cloud server — check URL & API key in extension.', 'error', 6000);
         }
     } else {
-        showLockBanner('Could not read orders list — please refresh and retry.', 'linear-gradient(135deg, #f59e0b, #d97706)');
+        showLockBanner('No active orders found on this page — refresh and retry.', 'warn', 4500);
     }
+
+    // Remove autosync=1 from URL so manual page refreshes never auto-trigger sync again
+    try {
+        const u = new URL(window.location.href);
+        if (u.searchParams.has('autosync')) {
+            u.searchParams.delete('autosync');
+            window.history.replaceState({}, '', u.pathname + (u.searchParams.toString() ? '?' + u.searchParams.toString() : ''));
+        }
+    } catch (e) {}
 
     window.__vsSyncInProgress = false;
 }
 
-if (window.location.pathname.includes('/my_orders')) {
+// ONLY auto-trigger when explicitly launched by the extension with ?autosync=1
+if (window.location.pathname.includes('/my_orders') && window.location.search.includes('autosync=1')) {
     setTimeout(runOrdersFullSync, 800);
 }
 
@@ -992,6 +1258,64 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.action === 'TRIGGER_INBOX_AUTOREPLY') {
         runVintedInboxAutoResponder(true);
         sendResponse({ ok: true });
+        return true;
+    }
+    if (msg && msg.action === 'FETCH_VINTED_CATALOG_RELAY') {
+        (async () => {
+            try {
+                const params = new URLSearchParams({
+                    search_text: String(msg.query || ''),
+                    order: String(msg.order || 'price_low_to_high'),
+                    page: String(msg.page || 1),
+                    per_page: String(msg.per_page || 36),
+                });
+                if (msg.min_price) params.set('price_from', String(msg.min_price));
+                if (msg.max_price) params.set('price_to', String(msg.max_price));
+                const res = await fetch(`/api/v2/catalog/items?${params.toString()}`, {
+                    credentials: 'include',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) {
+                    sendResponse({ ok: false, status: res.status, items: [] });
+                    return;
+                }
+                const data = await res.json();
+                sendResponse({
+                    ok: true,
+                    status: res.status,
+                    origin: window.location.origin,
+                    items: Array.isArray(data.items) ? data.items : []
+                });
+            } catch (e) {
+                sendResponse({ ok: false, error: String(e), items: [] });
+            }
+        })();
+        return true;
+    }
+    if (msg && msg.action === 'FETCH_VINTED_ITEM_DETAIL_RELAY') {
+        (async () => {
+            try {
+                const itemId = String(msg.item_id || '').trim();
+                if (!itemId) { sendResponse({ ok: false }); return; }
+                const res = await fetch(`/api/v2/items/${itemId}`, {
+                    credentials: 'include',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) { sendResponse({ ok: false, status: res.status }); return; }
+                const d = await res.json();
+                const it = d.item || d || {};
+                const photos = (it.photos || []).map(p => extractBestPhotoUrl(p)).filter(Boolean);
+                sendResponse({
+                    ok: true,
+                    description: it.description || '',
+                    photos: photos.slice(0, 6),
+                    seller: (it.user && it.user.login) || '',
+                    upload_age: it.created_at_ts ? '' : (it.status || '')
+                });
+            } catch (e) {
+                sendResponse({ ok: false, error: String(e) });
+            }
+        })();
         return true;
     }
 });
