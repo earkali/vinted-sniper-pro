@@ -54,11 +54,27 @@
             max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             font-family: ui-monospace, 'SF Mono', Menlo, monospace;
         }
+        @property --vsp-angle {
+            syntax: '<angle>';
+            initial-value: 0deg;
+            inherits: false;
+        }
+        @keyframes vspOrbit {
+            to { --vsp-angle: 360deg; }
+        }
         .body-pad { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
         .arch-box {
+            position: relative;
             background: var(--bg);
             border: 1px solid var(--border);
             padding: 12px;
+        }
+        .arch-box.orbit-card {
+            border-color: transparent;
+            background:
+                linear-gradient(#040404, #040404) padding-box,
+                conic-gradient(from var(--vsp-angle), #242424 0deg, #242424 275deg, rgba(255, 255, 255, 0.72) 325deg, #242424 360deg) border-box;
+            animation: vspOrbit 6.5s linear infinite;
         }
         .sec-title {
             font-size: 10.5px; font-weight: 500; text-transform: uppercase;
@@ -193,7 +209,7 @@
             <div id="itemResultBox" class="result-box"></div>
         </div>
 
-        <div class="arch-box">
+        <div class="arch-box orbit-card">
             <div class="sec-title">
                 <span>Edge-Relay Hunter</span>
                 <span>HOME IP · €0</span>
