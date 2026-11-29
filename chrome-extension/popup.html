@@ -118,6 +118,50 @@
         }
         .cfg-input:focus { border-color: #666666; }
         details summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--text); outline: none; }
+        .relay-row { display: flex; gap: 6px; }
+        .relay-row .cfg-input { margin-bottom: 0; flex: 1; }
+        .relay-row .btn { width: auto; padding: 0 12px; flex-shrink: 0; }
+        .relay-prog {
+            display: none; margin-top: 8px;
+        }
+        .relay-prog-txt {
+            font-size: 11px; color: var(--muted); margin-bottom: 5px;
+            display: flex; justify-content: space-between; gap: 8px;
+        }
+        .relay-track {
+            width: 100%; height: 3px; background: #1a1a1a; border-radius: 99px; overflow: hidden;
+        }
+        .relay-fill {
+            height: 100%; width: 0%; background: #ededed; transition: width 0.25s ease;
+        }
+        .relay-list {
+            display: none; margin-top: 9px; flex-direction: column; gap: 6px; max-height: 185px; overflow-y: auto;
+        }
+        .relay-item {
+            display: flex; align-items: center; gap: 8px; padding: 6px;
+            background: var(--bg-sub); border: 1px solid var(--border); border-radius: 6px;
+            cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease;
+        }
+        .relay-item:hover { border-color: #525252; background: #141414; }
+        .relay-item img {
+            width: 38px; height: 38px; border-radius: 4px; object-fit: cover;
+            border: 1px solid var(--border); flex-shrink: 0; background: #111111;
+        }
+        .relay-item-info { flex: 1; min-width: 0; }
+        .relay-item-title {
+            font-size: 11.5px; font-weight: 500; color: #f5f5f7;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .relay-item-meta {
+            font-size: 10.5px; color: var(--muted); margin-top: 2px;
+            display: flex; gap: 6px; align-items: center;
+            font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        }
+        .relay-score {
+            font-size: 10px; font-weight: 600; padding: 2px 5px; border-radius: 4px;
+            background: rgba(48, 209, 88, 0.12); color: #30d158; border: 1px solid rgba(48, 209, 88, 0.3);
+            flex-shrink: 0; font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        }
     </style>
 </head>
 <body>
@@ -147,6 +191,26 @@
                 <button id="btnAddInventory" class="btn">Add to Inventory</button>
             </div>
             <div id="itemResultBox" class="result-box"></div>
+        </div>
+
+        <div class="arch-box">
+            <div class="sec-title">
+                <span>Edge-Relay Hunter</span>
+                <span>HOME IP · €0</span>
+            </div>
+            <div class="relay-row">
+                <input id="inpRelayQuery" class="cfg-input" type="text" placeholder="e.g. Logitech G29, PS4 Slim..." />
+                <button id="btnRunRelayHunt" class="btn btn-primary">Hunt</button>
+            </div>
+            <div id="relayProgBox" class="relay-prog">
+                <div class="relay-prog-txt">
+                    <span id="relayProgMsg">Scanning...</span>
+                    <span id="relayProgPct">0%</span>
+                </div>
+                <div class="relay-track"><div id="relayProgFill" class="relay-fill"></div></div>
+            </div>
+            <div id="relayFeedback" class="conn-feedback"></div>
+            <div id="relayResultsList" class="relay-list"></div>
         </div>
 
         <div class="arch-box">

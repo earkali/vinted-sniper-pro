@@ -275,6 +275,133 @@ document.getElementById("btnSaveServerCfg").addEventListener("click", async () =
     });
 });
 
+// ============================================================================
+// HOME-IP EDGE-RELAY HUNTER UI (€0 Proxy — Scans via User Browser IP)
+// ============================================================================
+function escapeHtmlPopup(s) {
+    return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function renderRelayState(st) {
+    const progBox = document.getElementById("relayProgBox");
+    const progMsg = document.getElementById("relayProgMsg");
+    const progPct = document.getElementById("relayProgPct");
+    const progFill = document.getElementById("relayProgFill");
+    const fb = document.getElementById("relayFeedback");
+    const listEl = document.getElementById("relayResultsList");
+    const btn = document.getElementById("btnRunRelayHunt");
+    if (!st) return;
+
+    if (st.query && !document.getElementById("inpRelayQuery").value) {
+        document.getElementById("inpRelayQuery").value = st.query;
+    }
+
+    if (st.running) {
+        progBox.style.display = "block";
+        progMsg.innerText = st.msg || "Scanning from Home IP...";
+        progPct.innerText = (st.pct || 10) + "%";
+        progFill.style.width = (st.pct || 10) + "%";
+        fb.style.display = "none";
+        btn.disabled = true;
+        btn.innerText = "Scanning...";
+    } else {
+        progBox.style.display = "none";
+        btn.disabled = false;
+        btn.innerText = "Hunt";
+        if (st.error) {
+            fb.className = "conn-feedback err";
+            fb.innerText = st.error;
+            fb.style.display = "block";
+        } else if (st.msg) {
+            fb.className = "conn-feedback ok";
+            fb.innerText = st.msg;
+            fb.style.display = "block";
+        }
+    }
+
+    const items = (st.hunt && Array.isArray(st.hunt.results)) ? st.hunt.results : [];
+    if (items.length) {
+        listEl.style.display = "flex";
+        listEl.innerHTML = items.slice(0, 6).map((it) => {
+            const imgTag = it.photo ? `<img src="${escapeHtmlPopup(it.photo)}" />` : `<img src="icon.png" />`;
+            const sav = Number(it.savings_eur || 0);
+            const savTxt = sav >= 0 ? `−€${sav}` : `+€${Math.abs(sav)}`;
+            return `<div class="relay-item" data-url="${escapeHtmlPopup(it.url)}">` +
+                imgTag +
+                `<div class="relay-item-info">` +
+                    `<div class="relay-item-title">${escapeHtmlPopup(it.title)}</div>` +
+                    `<div class="relay-item-meta"><span>€${it.price}</span><span>·</span><span>mkt ~€${it.est_market_eur} (${savTxt})</span></div>` +
+                `</div>` +
+                `<span class="relay-score">${it.score}</span>` +
+            `</div>`;
+        }).join("");
+        listEl.querySelectorAll(".relay-item").forEach((row) => {
+            row.addEventListener("click", () => {
+                const u = row.getAttribute("data-url");
+                if (u) chrome.tabs.create({ url: u, active: true });
+            });
+        });
+    } else {
+        listEl.style.display = "none";
+        listEl.innerHTML = "";
+    }
+}
+
+function triggerRelayHunt() {
+    const query = (document.getElementById("inpRelayQuery").value || "").trim();
+    const fb = document.getElementById("relayFeedback");
+    if (query.length < 2) {
+        fb.className = "conn-feedback err";
+        fb.innerText = "Enter a product name (e.g. Logitech G29 or Nintendo 3DS).";
+        fb.style.display = "block";
+        return;
+    }
+    if (!API_BASE || !API_TOKEN) {
+        fb.className = "conn-feedback err";
+        fb.innerText = "Connect your Cloud Server URL and API key below first.";
+        fb.style.display = "block";
+        const det = document.getElementById("cfgDetails");
+        if (det) det.open = true;
+        return;
+    }
+    renderRelayState({ running: true, pct: 8, msg: `Starting Home-IP hunt for "${query}"...`, query });
+    chrome.runtime.sendMessage({ type: "RUN_RELAY_HUNT", query, limit: 8 }, (resp) => {
+        if (chrome.runtime.lastError) {
+            renderRelayState({ running: false, error: chrome.runtime.lastError.message || "Extension error." });
+            return;
+        }
+        if (resp && !resp.ok && resp.error) {
+            renderRelayState({ running: false, error: resp.error });
+        }
+    });
+}
+
+document.getElementById("btnRunRelayHunt").addEventListener("click", triggerRelayHunt);
+document.getElementById("inpRelayQuery").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") triggerRelayHunt();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.relayHuntState && changes.relayHuntState.newValue) {
+        renderRelayState(changes.relayHuntState.newValue);
+    }
+});
+
+chrome.storage.local.get(["relayHuntState"], (res) => {
+    if (res && res.relayHuntState) {
+        // Auto-clear stale running flag older than 3 minutes
+        const st = res.relayHuntState;
+        if (st.running && Date.now() - (st.updatedAt || 0) > 180000) {
+            st.running = false;
+        }
+        renderRelayState(st);
+    }
+});
+
 loadSavedConnectionConfig().then(() => {
     verifyConnectionAndRefresh(false);
     detectActiveVintedTab();
