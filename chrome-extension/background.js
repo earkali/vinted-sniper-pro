@@ -57,7 +57,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         backendFetch('/api/sync_my_orders', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orders: msg.orders })
+            body: JSON.stringify({
+                orders: msg.orders,
+                reconcile_sold: msg.reconcile_sold !== false
+            })
         }).then(data => sendResponse({ ok: true, data }))
           .catch(err => sendResponse({ ok: false, error: String(err) }));
         return true;

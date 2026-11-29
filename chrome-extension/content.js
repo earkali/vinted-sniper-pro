@@ -936,21 +936,72 @@ async function resolveOrderItemPhotos(convId, txId, initialItemId, initialItemUr
     };
 }
 
-async function fetchOrdersListPage(p, orderKind = 'purchased') {
-    // DİKKAT: Vinted API sadece ?type=sold / ?type=purchased parametresini kabul eder!
-    // Boş sayfa döndüğünde ASLA ?order_type= endpoint'ine düşülmemelidir (aksi halde Vinted varsayılan olarak purchased döndürür!).
+async function fetchOrdersListPage(p, orderKind = 'purchased', statusFilter = 'all') {
+    // Vinted API requires ?type=sold or ?type=purchased and supports status=all & status=completed
     try {
-        const res = await fetch(`/api/v2/my_orders?type=${orderKind}&status=all&page=${p}&per_page=20`, {
+        const res = await fetch(`/api/v2/my_orders?type=${orderKind}&status=${statusFilter}&page=${p}&per_page=20`, {
             credentials: 'include',
             headers: { 'Accept': 'application/json' }
         });
+        if (res.status === 429 || res.status === 403) {
+            return { rateLimited: true, items: [] };
+        }
         if (res.ok) {
             const data = await res.json();
             const list = data.my_orders || data.orders || [];
-            return Array.isArray(list) ? list : [];
+            return { rateLimited: false, items: Array.isArray(list) ? list : [] };
         }
     } catch (e) {}
-    return [];
+    return { rateLimited: false, items: [] };
+}
+
+async function fetchAllOrdersMultiStatus(orderKind = 'purchased', maxPagesPerStatus = 5) {
+    const merged = [];
+    const seenKeys = new Set();
+    let hitRateLimit = false;
+
+    // Fetch BOTH active/all AND completed orders so completed purchase/sale history is never missed
+    const statusBuckets = ['all', 'completed'];
+    for (const stBucket of statusBuckets) {
+        for (let p = 1; p <= maxPagesPerStatus; p++) {
+            const res = await fetchOrdersListPage(p, orderKind, stBucket);
+            if (res.rateLimited) {
+                hitRateLimit = true;
+                break;
+            }
+            const list = res.items || [];
+            if (!list.length) break;
+
+            let newAdded = 0;
+            for (const o of list) {
+                const k = String(o.conversation_id || o.transaction_id || o.id || '');
+                if (k && seenKeys.has(k)) continue;
+                if (k) seenKeys.add(k);
+                o.__bucket_status = stBucket;
+                merged.push(o);
+                newAdded++;
+            }
+            if (list.length < 20 || newAdded === 0) break;
+            await new Promise(r => setTimeout(r, 260));
+        }
+        if (hitRateLimit) break;
+        await new Promise(r => setTimeout(r, 220));
+    }
+
+    if (!merged.length && !hitRateLimit) {
+        await new Promise(r => setTimeout(r, 700));
+        return scrapeOrdersFromDomFallback();
+    }
+    return merged;
+}
+
+function isOrderAlreadyCompleted(rawSt, bucketStatus) {
+    if (bucketStatus === 'completed') return true;
+    const low = String(rawSt || '').toLowerCase();
+    return [
+        'completed', 'completat', 'consegnat', 'delivered', 'livré', 'finalis',
+        'terminé', 'terminée', 'abgeschlossen', 'completado', 'ricevuto', 'received'
+    ].some(w => low.includes(w)) && !['ritiro', 'pickup', 'relais', 'giacenza'].some(p => low.includes(p));
 }
 
 function scrapeOrdersFromDomFallback() {
@@ -984,10 +1035,10 @@ function scrapeOrdersFromDomFallback() {
     return domOrders;
 }
 
-async function sendOrdersToBackend(orders, msgType = 'SYNC_VINTED_ORDERS') {
+async function sendOrdersToBackend(orders, msgType = 'SYNC_VINTED_ORDERS', extra = {}) {
     const bgResult = await new Promise((resolve) => {
         try {
-            chrome.runtime.sendMessage({ type: msgType, orders }, (resp) => {
+            chrome.runtime.sendMessage(Object.assign({ type: msgType, orders }, extra), (resp) => {
                 if (chrome.runtime.lastError || !resp || !resp.ok) {
                     resolve(null);
                 } else {
@@ -1004,7 +1055,7 @@ async function sendOrdersToBackend(orders, msgType = 'SYNC_VINTED_ORDERS') {
     const res = await fetch(`http://127.0.0.1:5000${fallbackEp}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orders })
+        body: JSON.stringify(Object.assign({ orders }, extra))
     });
     return await res.json();
 }
@@ -1024,6 +1075,116 @@ function findDomOrderPhoto(convId) {
     return '';
 }
 
+function extractOrderTimestamp(o) {
+    const raw = o.date || o.created_at || o.updated_at || o.transaction?.created_at || o.transaction?.updated_at || '';
+    if (!raw) return '';
+    return String(raw).slice(0, 19);
+}
+
+async function collectNormalizedOrders(orderKind, maxPagesPerStatus, lightMode = false) {
+    const isSoldMode = (orderKind === 'sold');
+    const list = await fetchAllOrdersMultiStatus(orderKind, maxPagesPerStatus);
+    const orders = [];
+    const cancelTokens = [
+        'cancel', 'annull', 'annul', 'rimbors', 'rembours', 'failed', 'iptal',
+        'rifiut', 'refus', 'declin', 'unpaid', 'non pagat', 'abandon', 'expir',
+        'scadut', 'non riuscit', 'échec', 'attesa di pagamento'
+    ];
+
+    for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        const rawSt = [
+            o.__bucket_status === 'completed' ? 'completed' : '',
+            o.status,
+            o.subtitle,
+            o.transaction_user_status
+        ].filter(Boolean).join(' ') || 'waiting';
+        const lowSt = rawSt.toLowerCase();
+        if (cancelTokens.some(w => lowSt.includes(w))) {
+            continue;
+        }
+
+        const priceObj = o.price || o.total_item_price || {};
+        const numPrice = typeof priceObj === 'object' ? parseFloat(priceObj.amount || 0) : parseFloat(priceObj || 0);
+        const convId = o.conversation_id || o.id || '';
+        const txId = o.transaction_id || (o.transaction && o.transaction.id) || '';
+        const coverPhoto =
+            extractBestPhotoUrl(o.photo_url) ||
+            extractBestPhotoUrl(o.photo) ||
+            extractBestPhotoUrl(o.photos) ||
+            extractBestPhotoUrl(o.item && o.item.photo) ||
+            extractBestPhotoUrl(o.item && o.item.photos) ||
+            extractBestPhotoUrl(o.transaction && o.transaction.item && o.transaction.item.photos) ||
+            findDomOrderPhoto(convId) ||
+            '';
+
+        const alreadyDone = isOrderAlreadyCompleted(rawSt, o.__bucket_status);
+        const orderDate = extractOrderTimestamp(o);
+
+        if (!lightMode) {
+            showLockBanner(
+                `Syncing ${isSoldMode ? 'sales' : 'active + completed orders'} (${i + 1}/${list.length}): ${(o.title || '').slice(0, 26)}`,
+                'loading'
+            );
+        }
+
+        // Fast path: Completed orders with a valid photo (or light sold pre-sync) skip heavy tracking API calls -> avoids Home-IP rate limit!
+        let resolved = {
+            itemId: String(o.item_id || (o.item && o.item.id) || ''),
+            itemUrl: String(o.item_url || (o.item && o.item.url) || ''),
+            allPhotos: coverPhoto ? [coverPhoto] : [],
+            carrierName: '',
+            trackingCode: '',
+            trackingUrl: '',
+            carrierLastEvent: alreadyDone ? 'Delivered (Completed Order)' : '',
+            buyerLogin: (o.opposite_user && o.opposite_user.login) || (o.buyer && o.buyer.login) || '',
+            userSide: '',
+            jsStatus: alreadyDone ? 'completed' : ''
+        };
+
+        const needsDeepResolve = !lightMode && (!alreadyDone || !coverPhoto);
+        if (needsDeepResolve) {
+            if (i > 0) await new Promise(r => setTimeout(r, 340));
+            resolved = await resolveOrderItemPhotos(
+                convId,
+                txId,
+                resolved.itemId,
+                resolved.itemUrl,
+                coverPhoto
+            );
+            if (isSoldMode && resolved.userSide === 'buyer') continue;
+            if (!isSoldMode && resolved.userSide === 'seller') continue;
+        }
+
+        const finalPhotos = resolved.allPhotos && resolved.allPhotos.length
+            ? resolved.allPhotos
+            : (coverPhoto ? [coverPhoto] : []);
+
+        orders.push({
+            conversation_id: String(convId || txId || ''),
+            transaction_id: String(txId || ''),
+            item_id: resolved.itemId,
+            item_url: resolved.itemUrl,
+            chat_url: convId ? `${window.location.origin}/inbox/${convId}` : '',
+            title: o.title || 'Vinted Order',
+            paid_total: numPrice,
+            sale_price: numPrice,
+            order_date: orderDate,
+            sold_date: orderDate,
+            is_completed: alreadyDone,
+            buyer: resolved.buyerLogin || '',
+            status_text: [resolved.jsStatus, rawSt, resolved.carrierLastEvent].filter(Boolean).join(' '),
+            carrier_name: resolved.carrierName || '',
+            tracking_code: resolved.trackingCode || '',
+            tracking_url: resolved.trackingUrl || '',
+            carrier_last_event: resolved.carrierLastEvent || '',
+            photo: finalPhotos[0] || coverPhoto || '',
+            all_photos: finalPhotos
+        });
+    }
+    return orders;
+}
+
 async function runOrdersFullSync() {
     if (!window.location.pathname.includes('/my_orders')) return;
     if (window.__vsSyncInProgress) return;
@@ -1034,108 +1195,55 @@ async function runOrdersFullSync() {
 
     showLockBanner(
         isSoldMode
-            ? 'Syncing sold items & accounting records...'
-            : 'Syncing purchased orders, tracking & photos...',
+            ? 'Syncing all active & completed sales...'
+            : 'Reading active, completed & sold orders for AI reconciliation...',
         'loading'
     );
-    const orders = [];
 
+    let orders = [];
     try {
-        for (const p of [1, 2]) {
-            let list = await fetchOrdersListPage(p, orderKind);
-            if (!list.length && p === 1) {
-                await new Promise(r => setTimeout(r, 900));
-                list = scrapeOrdersFromDomFallback();
+        // When syncing Purchased Inventory, also pre-sync Sold Orders so AI can exclude items you already resold!
+        if (!isSoldMode) {
+            showLockBanner('Step 1/2: Reading your sold orders for AI matching...', 'loading');
+            const soldOrders = await collectNormalizedOrders('sold', 5, true);
+            if (soldOrders.length > 0) {
+                try {
+                    await sendOrdersToBackend(soldOrders, 'SYNC_SOLD_ORDERS');
+                } catch (e) {}
             }
-            if (!list.length) break;
-
-            for (let i = 0; i < list.length; i++) {
-                const o = list[i];
-                const rawSt = [o.status, o.subtitle, o.transaction_user_status].filter(Boolean).join(' ') || 'waiting';
-                const lowSt = rawSt.toLowerCase();
-                if (['cancel', 'annull', 'annul', 'rimbors', 'rembours', 'failed', 'iptal', 'rifiut', 'refus', 'declin', 'unpaid', 'non pagat', 'abandon', 'expir', 'scadut', 'non riuscit', 'échec', 'attesa di pagamento'].some(w => lowSt.includes(w))) {
-                    continue;
-                }
-
-                const priceObj = o.price || o.total_item_price || {};
-                const numPrice = typeof priceObj === 'object' ? parseFloat(priceObj.amount || 0) : parseFloat(priceObj || 0);
-                const convId = o.conversation_id || o.id || '';
-                const txId = o.transaction_id || (o.transaction && o.transaction.id) || '';
-                const coverPhoto =
-                    extractBestPhotoUrl(o.photo_url) ||
-                    extractBestPhotoUrl(o.photo) ||
-                    extractBestPhotoUrl(o.photos) ||
-                    extractBestPhotoUrl(o.item && o.item.photo) ||
-                    extractBestPhotoUrl(o.item && o.item.photos) ||
-                    extractBestPhotoUrl(o.transaction && o.transaction.item && o.transaction.item.photos) ||
-                    findDomOrderPhoto(convId) ||
-                    '';
-
-                showLockBanner(
-                    `Syncing ${isSoldMode ? 'sales' : 'orders'} (${i + 1}/${list.length}): ${(o.title || '').slice(0, 26)}`,
-                    'loading'
-                );
-
-                if (i > 0) await new Promise(r => setTimeout(r, 420));
-
-                const resolved = await resolveOrderItemPhotos(
-                    convId,
-                    txId,
-                    o.item_id || (o.item && o.item.id),
-                    o.item_url || (o.item && o.item.url),
-                    coverPhoto
-                );
-
-                if (isSoldMode && resolved.userSide === 'buyer') {
-                    continue;
-                }
-                if (!isSoldMode && resolved.userSide === 'seller') {
-                    continue;
-                }
-
-                const finalPhotos = resolved.allPhotos && resolved.allPhotos.length
-                    ? resolved.allPhotos
-                    : (coverPhoto ? [coverPhoto] : []);
-
-                orders.push({
-                    conversation_id: String(convId || txId || ''),
-                    transaction_id: String(txId || ''),
-                    item_id: resolved.itemId,
-                    item_url: resolved.itemUrl,
-                    chat_url: convId ? `${window.location.origin}/inbox/${convId}` : '',
-                    title: o.title || 'Vinted Order',
-                    paid_total: numPrice,
-                    sale_price: numPrice,
-                    buyer: resolved.buyerLogin || '',
-                    status_text: [resolved.jsStatus, rawSt, resolved.carrierLastEvent].filter(Boolean).join(' '),
-                    carrier_name: resolved.carrierName || '',
-                    tracking_code: resolved.trackingCode || '',
-                    tracking_url: resolved.trackingUrl || '',
-                    carrier_last_event: resolved.carrierLastEvent || '',
-                    photo: finalPhotos[0] || coverPhoto || '',
-                    all_photos: finalPhotos
-                });
-            }
-            if (list.length < 20) break;
+            showLockBanner('Step 2/2: Reading active & completed purchased orders...', 'loading');
         }
+        orders = await collectNormalizedOrders(orderKind, 5, false);
     } catch (e) {}
 
     if (orders.length > 0) {
         try {
-            await sendOrdersToBackend(orders, isSoldMode ? 'SYNC_SOLD_ORDERS' : 'SYNC_VINTED_ORDERS');
-            const totalPhotos = orders.reduce((acc, x) => acc + (x.all_photos ? x.all_photos.length : 0), 0);
             showLockBanner(
                 isSoldMode
-                    ? `${orders.length} sold items synced to Accounting`
-                    : `${orders.length} orders (${totalPhotos} photos) synced to Inventory`,
+                    ? `Uploading ${orders.length} sales to Accounting...`
+                    : `AI checking ${orders.length} orders against your sold items...`,
+                'loading'
+            );
+            const resp = await sendOrdersToBackend(
+                orders,
+                isSoldMode ? 'SYNC_SOLD_ORDERS' : 'SYNC_VINTED_ORDERS',
+                { reconcile_sold: !isSoldMode }
+            );
+            const totalPhotos = orders.reduce((acc, x) => acc + (x.all_photos ? x.all_photos.length : 0), 0);
+            const excludedCnt = Number((resp && resp.excluded_resold) || 0);
+            const exclNote = excludedCnt > 0 ? ` · ${excludedCnt} resold excluded by AI` : '';
+            showLockBanner(
+                isSoldMode
+                    ? `${orders.length} active & completed sales synced`
+                    : `${orders.length} orders (${totalPhotos} photos) synced${exclNote}`,
                 'success',
-                4200
+                5000
             );
         } catch (e) {
             showLockBanner('Could not reach cloud server — check URL & API key in extension.', 'error', 6000);
         }
     } else {
-        showLockBanner('No active orders found on this page — refresh and retry.', 'warn', 4500);
+        showLockBanner('No active or completed orders found — refresh and retry.', 'warn', 4500);
     }
 
     // Remove autosync=1 from URL so manual page refreshes never auto-trigger sync again

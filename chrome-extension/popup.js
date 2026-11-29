@@ -205,10 +205,7 @@ async function sendItemToBackend(markBought) {
 document.getElementById("btnAiAnalyze").addEventListener("click", () => sendItemToBackend(false));
 document.getElementById("btnAddInventory").addEventListener("click", () => sendItemToBackend(true));
 
-document.getElementById("btnSyncOrders").addEventListener("click", async () => {
-    try {
-        if (API_BASE) await fetch(`${API_BASE}/api/sync_inventory_now`, { method: "POST", headers: authHeaders() });
-    } catch (e) {}
+document.getElementById("btnSyncOrders").addEventListener("click", () => {
     const targetUrl = "https://www.vinted.it/my_orders?type=purchased&order_type=purchased&autosync=1";
     if (currentTab && currentTab.url && currentTab.url.includes("/my_orders") && !currentTab.url.includes("sold")) {
         chrome.tabs.sendMessage(currentTab.id, { action: "TRIGGER_ORDERS_SYNC" }, () => {
