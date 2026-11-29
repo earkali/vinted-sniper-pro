@@ -1,61 +1,43 @@
-# Vinted Sniper Pro — Open-Source Client & Chrome Extension
+# Vinted Sniper Pro (Client)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-0a84ff.svg)](chrome-extension/)
-[![Architecture](https://img.shields.io/badge/Model-Open%20Core%20SaaS-30d158.svg)](#plans)
+Chrome extension (Manifest V3) and small Python CLI for [Vinted Sniper Pro](https://vinted-sniper-pro.onrender.com).
 
-**Vinted Sniper Pro** is a resale intelligence and ERP platform for European Vinted resellers.
+The extension runs in your browser to read active Vinted listings, sync orders, and forward items to your cloud instance for AI appraisal and tracking. Keeping the client open-source lets you audit what runs on your Vinted tabs; the server-side AI models, user accounts, and ERP live in the private cloud backend.
 
-This public repository contains the **open-source Chrome Extension** and the **free offline profit calculator / CLI client**, so anyone can audit the browser integration line-by-line. Visual AI appraisals, Custom Hunter scans, live carrier tracking, and resale accounting run on **Vinted Sniper Pro Cloud**.
+## Structure
 
----
+- `chrome-extension/` — Chrome MV3 extension (`background.js`, `content.js`, `popup.html`, `popup.js`)
+- `lite-cli/sniper_lite.py` — zero-dependency CLI for offline landed-cost / ROI math and API checks
 
-## Plans
+## Extension setup
 
-| Feature | Free | Starter (€19/mo) | Pro (€49/mo) | Business (€119/mo) |
-| :--- | :---: | :---: | :---: | :---: |
-| Open-Source Chrome MV3 Extension | Yes | Yes | Yes | Yes |
-| Offline Profit & ROI Calculator CLI | Yes | Yes | Yes | Yes |
-| Bring Your Own Gemini API Key (BYOK) | Yes | Yes | Yes | Yes |
-| AI Visual Item Appraisals | 10 / day | 80 / day | 300 / day | 1,500 / day |
-| Custom Product Hunter | 2 / day | 10 / day | 35 / day | 150 / day |
-| Fast Checkout Assist | — | Yes | Yes | Yes |
-| Instant Telegram Deal Alerts | — | Yes | Yes | Yes |
-| Sales ERP, Live Carrier Tracking & Accounting | — | — | Yes | Yes |
-| Multilingual AI Buyer Assistant | — | — | 100 / day | 500 / day |
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/earkali/vinted-sniper-pro.git
+   ```
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `chrome-extension/`.
+3. Open the extension popup, expand **Cloud Server & API Key**, paste your server URL and personal `vsp_live_...` key from `/billing`, and click **Save & Test Connection**.
 
----
+## CLI usage
 
-## Quick Start
+Requires Python 3 (stdlib only):
 
-### 1. Create a Free Cloud Account
-1. Register on your Vinted Sniper Pro Cloud instance (`/register`).
-2. Open **Billing (`/billing`)** to copy your **Server URL** and personal **`vsp_live_...` API Key**.
-
-### 2. Install the Chrome Extension
 ```bash
-git clone https://github.com/earkali/vinted-sniper-pro.git
-```
-1. Open `chrome://extensions` in Chrome.
-2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the `chrome-extension/` folder.
-4. Click the extension icon → open **Cloud Server & API Key** → paste your Server URL and API Key → click **Save Connection**.
-
-### 3. Use the Free Offline Profit Calculator CLI
-No external packages required (pure Python 3):
-```bash
+# Offline fee + shipping + margin calculation
 python3 lite-cli/sniper_lite.py calc --buy 35 --sell 85
+
+# Check account plan and daily quota
+python3 lite-cli/sniper_lite.py status --server https://vinted-sniper-pro.onrender.com --token vsp_live_...
+
+# Appraise a single listing URL
+python3 lite-cli/sniper_lite.py analyze --url "https://www.vinted.it/items/123456" --server https://vinted-sniper-pro.onrender.com --token vsp_live_...
 ```
-Check your Cloud plan & daily usage from the terminal:
-```bash
-python3 lite-cli/sniper_lite.py status --server https://your-app.onrender.com --token vsp_live_XXXX
-```
 
----
+## Security notes
 
-## Security & Architecture
-* **Transparent Client:** The entire Chrome extension source code is public and auditable.
-* **Server-Side AI Keys:** Provider credentials never leave the cloud backend.
-* **Revocable User Tokens:** Rotate your personal `vsp_live_...` API key anytime from `/billing`.
+- No third-party AI or payment keys exist in this repository.
+- Extension authentication uses per-user `vsp_live_...` tokens that can be rotated anytime from `/billing`.
 
-See [docs/INSTALLATION.md](docs/INSTALLATION.md) and [docs/SECURITY.md](docs/SECURITY.md) for details.
+## License
+
+MIT

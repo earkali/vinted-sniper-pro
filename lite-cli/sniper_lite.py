@@ -1,9 +1,4 @@
-"""
-Vinted Sniper Pro — Open-Source Lite CLI & Cloud Client
-=======================================================
-1) Offline Vinted landed-cost, buyer protection, and net profit / ROI calculator.
-2) Authenticated client to check your Cloud SaaS plan/quota or run an AI appraisal.
-"""
+"""Offline Vinted cost/margin calculator and cloud API client (stdlib only)."""
 
 import argparse
 import json
